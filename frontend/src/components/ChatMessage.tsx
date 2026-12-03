@@ -239,7 +239,8 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
                         )}
                         {c.line_start && !c.page_number && (
                           <span className="text-[10px] text-[#86868B] font-mono shrink-0">
-                            L{c.line_start}-{c.line_end}
+                            L{c.line_start}
+                            {c.line_end ? `-${c.line_end}` : ''}
                           </span>
                         )}
                       </div>

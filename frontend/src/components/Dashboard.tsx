@@ -150,7 +150,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               onClick={onOpenUpload}
               variant="default"
               size="pill"
-              className="flex-1 md:flex-initial gap-2 px-5 py-2.5 text-xs shadow-xs"
+              className="flex-1 md:flex-initial gap-2 px-5 py-2.5 text-xs shadow-xs whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Source</span>

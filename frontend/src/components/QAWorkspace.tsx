@@ -397,11 +397,11 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
       <AnimatePresence>
         {showInspector && (
           <motion.aside
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 'auto', opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-y-0 right-0 z-40 w-80 lg:w-96 md:static bg-[#F9F9FB] dark:bg-[#141414] border-l border-[#E5E5EA] dark:border-white/10 flex flex-col shrink-0 overflow-hidden shadow-xl md:shadow-none"
+            initial={{ opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 24 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-y-0 right-0 z-40 w-80 lg:w-96 md:static bg-[#F9F9FB] dark:bg-[#141414] border-l border-[#E5E5EA] dark:border-white/10 flex flex-col shrink-0 min-w-0 overflow-hidden shadow-xl md:shadow-none"
           >
             <div className="h-13 px-4 border-b border-[#E5E5EA] dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
@@ -443,7 +443,8 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
                       )}
                       {selectedCitation.line_start && !selectedCitation.page_number && (
                         <div>
-                          Lines: {selectedCitation.line_start}-{selectedCitation.line_end}
+                          Lines: {selectedCitation.line_start}
+                          {selectedCitation.line_end ? `-${selectedCitation.line_end}` : ''}
                         </div>
                       )}
                       <div>Chunk #{selectedCitation.chunk_index}</div>
@@ -454,7 +455,7 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
                     <label className="block text-[11px] font-mono uppercase tracking-wider text-[#86868B] mb-1.5">
                       Source Excerpt
                     </label>
-                    <pre className="p-3.5 rounded-xl bg-white dark:bg-[#0D0D0D] border border-[#E5E5EA] dark:border-white/10 font-mono text-xs leading-relaxed text-[#1D1D1F] dark:text-[#ECECEC] whitespace-pre-wrap overflow-x-auto">
+                    <pre className="p-3.5 rounded-xl bg-white dark:bg-[#0D0D0D] border border-[#E5E5EA] dark:border-white/10 font-mono text-xs leading-relaxed text-[#1D1D1F] dark:text-[#ECECEC] whitespace-pre-wrap break-words [overflow-wrap:anywhere] overflow-x-auto">
                       {selectedCitation.content}
                     </pre>
                   </div>
