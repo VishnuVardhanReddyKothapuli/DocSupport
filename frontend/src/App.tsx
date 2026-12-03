@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Menu } from 'lucide-react';
-import { Sidebar } from './components/Sidebar';
+import { Menu, SquarePen } from 'lucide-react';
+import { Sidebar, ConversationThread } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
 import { QAWorkspace } from './components/QAWorkspace';
 import { UploadModal } from './components/UploadModal';
@@ -22,6 +22,19 @@ function getInitialRoute(): Route {
   return 'landing';
 }
 
+const CONVERSATIONS_STORAGE_KEY = 'docsupport_conversations_v1';
+
+function loadStoredConversations(): ConversationThread[] {
+  try {
+    const raw = localStorage.getItem(CONVERSATIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export function App({
   clerkEnabled = false,
   onClerkSignOut,
@@ -30,15 +43,28 @@ export function App({
   onClerkSignOut?: () => Promise<void> | void;
 }) {
   const [currentRoute, setCurrentRoute] = useState<Route>(getInitialRoute);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'qa'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'qa'>('qa');
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null);
-  const [messagesByDocId, setMessagesByDocId] = useState<Record<string, Message[]>>({});
+  const [conversations, setConversations] = useState<ConversationThread[]>(loadStoredConversations);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(() => {
+    const stored = loadStoredConversations();
+    return stored.length > 0 ? stored[0].id : null;
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CONVERSATIONS_STORAGE_KEY, JSON.stringify(conversations));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [conversations]);
 
   // Sync route with window.location.hash
   const navigateTo = (route: Route) => {
@@ -125,17 +151,68 @@ export function App({
 
   const handleSelectForQA = (doc: DocumentItem) => {
     setSelectedDoc(doc);
+    setActiveConversationId(null);
     setActiveTab('qa');
   };
 
-  const currentMessages = selectedDoc ? messagesByDocId[selectedDoc.id] || [] : [];
+  const handleNewChat = () => {
+    setActiveConversationId(null);
+    setActiveTab('qa');
+  };
+
+  const handleSelectConversation = (conversationId: string) => {
+    const conv = conversations.find((c) => c.id === conversationId);
+    if (!conv) return;
+    setActiveConversationId(conversationId);
+    const doc = documents.find((d) => d.id === conv.documentId);
+    if (doc) setSelectedDoc(doc);
+    setActiveTab('qa');
+  };
+
+  const handleRenameConversation = (conversationId: string, title: string) => {
+    setConversations((prev) =>
+      prev.map((c) => (c.id === conversationId ? { ...c, title } : c))
+    );
+  };
+
+  const handleDeleteConversation = (conversationId: string) => {
+    setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+    if (activeConversationId === conversationId) {
+      setActiveConversationId(null);
+    }
+  };
+
+  const activeConversation = conversations.find((c) => c.id === activeConversationId) || null;
+  const currentMessages = activeConversation ? activeConversation.messages : [];
+
   const updateCurrentMessages = (updater: (prev: Message[]) => Message[]) => {
     if (!selectedDoc) return;
-    const docId = selectedDoc.id;
-    setMessagesByDocId((prev) => ({
-      ...prev,
-      [docId]: updater(prev[docId] || []),
-    }));
+    if (activeConversationId) {
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== activeConversationId) return c;
+          const nextMessages = updater(c.messages);
+          return { ...c, messages: nextMessages, updatedAt: Date.now() };
+        })
+      );
+      return;
+    }
+
+    const nextMessages = updater([]);
+    const firstUser = nextMessages.find((m) => m.sender === 'user');
+    const title = firstUser
+      ? firstUser.content.slice(0, 48) + (firstUser.content.length > 48 ? '…' : '')
+      : selectedDoc.original_name;
+    const newId = `conv-${Date.now()}`;
+    const newConv: ConversationThread = {
+      id: newId,
+      title,
+      documentId: selectedDoc.id,
+      updatedAt: Date.now(),
+      messages: nextMessages,
+    };
+    setConversations((prev) => [newConv, ...prev]);
+    setActiveConversationId(newId);
   };
 
   // Route Views
@@ -161,11 +238,19 @@ export function App({
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#FBFBFD] dark:bg-[#000000] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors duration-200">
-      {/* Left Sidebar (drawer on mobile, fixed column on md+) */}
+      {/* Left Sidebar (drawer on mobile, collapsible column on md+) */}
       <Sidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         documentCount={documents.length}
+        conversations={conversations}
+        activeConversationId={activeConversationId}
+        onNewChat={handleNewChat}
+        onSelectConversation={handleSelectConversation}
+        onRenameConversation={handleRenameConversation}
+        onDeleteConversation={handleDeleteConversation}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         onNavigate={navigateTo}
         onSignOut={
           clerkEnabled && onClerkSignOut
@@ -182,9 +267,9 @@ export function App({
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-white dark:bg-[#000000]">
+      <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-white dark:bg-[#0D0D0D]">
         {/* Mobile Header */}
-        <div className="md:hidden flex items-center justify-between px-4 py-3 border-b border-[#D2D2D7]/50 dark:border-white/10 bg-[#F5F5F7] dark:bg-[#161617]">
+        <div className="md:hidden flex items-center justify-between px-4 py-2.5 border-b border-[#E5E5EA] dark:border-white/10 bg-[#F9F9FB] dark:bg-[#171717]">
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
@@ -194,9 +279,16 @@ export function App({
             <Menu className="w-5 h-5" />
           </button>
           <span className="text-xs font-semibold">
-            {activeTab === 'dashboard' ? 'Knowledge Base' : 'Q&A Workspace'}
+            {activeTab === 'dashboard' ? 'Knowledge Base' : 'DocSupport'}
           </span>
-          <div className="w-8" />
+          <button
+            type="button"
+            onClick={handleNewChat}
+            aria-label="New chat"
+            className="p-1.5 rounded-lg text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <SquarePen className="w-4 h-4" />
+          </button>
         </div>
 
         {toastError && (
@@ -227,6 +319,7 @@ export function App({
             selectedDoc={selectedDoc}
             onSelectDoc={(d) => setSelectedDoc(d)}
             onSwitchToDashboard={() => setActiveTab('dashboard')}
+            onOpenUpload={() => setIsUploadOpen(true)}
             messages={currentMessages}
             onUpdateMessages={updateCurrentMessages}
           />

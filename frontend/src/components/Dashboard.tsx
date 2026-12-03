@@ -233,18 +233,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </MotionButton>
           </motion.div>
         ) : (
-          <motion.div
-            initial="hidden"
-            animate="visible"
-            variants={{
-              hidden: { opacity: 0 },
-              visible: {
-                opacity: 1,
-                transition: { staggerChildren: 0.06 },
-              },
-            }}
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
-          >
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredDocs.map((doc) => {
               const details = getSourceDetails(doc.source_type);
               const SourceIcon = details.icon;
@@ -252,12 +241,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
               return (
                 <motion.div
                   key={doc.id}
-                  variants={{
-                    hidden: { opacity: 0, y: 15 },
-                    visible: { opacity: 1, y: 0 },
-                  }}
-                  whileHover={{ y: -4, scale: 1.01 }}
-                  transition={{ type: "spring", stiffness: 350, damping: 25 }}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2 }}
                 >
                   <SpotlightCard className="p-5 h-full flex flex-col justify-between">
                     <div>
@@ -333,7 +319,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </motion.div>
               );
             })}
-          </motion.div>
+          </div>
         )}
       </div>
     </div>
