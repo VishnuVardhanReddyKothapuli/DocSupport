@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
-import { ClerkProvider, useAuth } from '@clerk/clerk-react';
+import { ClerkProvider, useAuth, useUser } from '@clerk/clerk-react';
 import App from './App';
 import { ThemeProvider } from './components/ThemeContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -14,7 +14,8 @@ export const isClerkConfigured =
 
 // Component to bind Clerk auth token to apiClient
 function ClerkAuthBridge() {
-  const { getToken, signOut } = useAuth();
+  const { getToken, signOut, isSignedIn, userId } = useAuth();
+  const { user } = useUser();
 
   useEffect(() => {
     setAuthTokenGetter(async () => {
@@ -26,7 +27,28 @@ function ClerkAuthBridge() {
     });
   }, [getToken]);
 
-  return <App clerkEnabled={true} onClerkSignOut={() => signOut()} />;
+  const userLabel = isSignedIn
+    ? user?.fullName ||
+      user?.username ||
+      user?.firstName ||
+      user?.primaryEmailAddress?.emailAddress ||
+      userId ||
+      'Signed In User'
+    : 'Guest Mode';
+
+  const sessionLabel = isSignedIn
+    ? user?.primaryEmailAddress?.emailAddress || user?.id || userId || 'Clerk Session'
+    : 'Not signed in';
+
+  return (
+    <App
+      clerkEnabled={true}
+      userLabel={userLabel}
+      sessionLabel={sessionLabel}
+      userAvatarUrl={isSignedIn ? user?.imageUrl : undefined}
+      onClerkSignOut={() => signOut()}
+    />
+  );
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

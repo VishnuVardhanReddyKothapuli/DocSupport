@@ -37,9 +37,15 @@ function loadStoredConversations(): ConversationThread[] {
 
 export function App({
   clerkEnabled = false,
+  userLabel,
+  sessionLabel,
+  userAvatarUrl,
   onClerkSignOut,
 }: {
   clerkEnabled?: boolean;
+  userLabel?: string;
+  sessionLabel?: string;
+  userAvatarUrl?: string;
   onClerkSignOut?: () => Promise<void> | void;
 }) {
   const [currentRoute, setCurrentRoute] = useState<Route>(getInitialRoute);
@@ -262,8 +268,9 @@ export function App({
         }
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
-        userLabel={clerkEnabled ? 'Authenticated User' : 'Local Demo'}
-        sessionLabel={clerkEnabled ? 'Clerk JWT' : 'Dev Session'}
+        userLabel={userLabel ?? (clerkEnabled ? 'Authenticated User' : 'Local Demo')}
+        sessionLabel={sessionLabel ?? (clerkEnabled ? 'Clerk JWT' : 'Dev Session')}
+        userAvatarUrl={userAvatarUrl}
       />
 
       {/* Main Content Area */}

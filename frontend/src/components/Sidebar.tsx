@@ -45,6 +45,7 @@ interface SidebarProps {
   onCloseMobile?: () => void;
   userLabel?: string;
   sessionLabel?: string;
+  userAvatarUrl?: string;
   onSignOut?: () => void;
 }
 
@@ -76,6 +77,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   userLabel = 'Account',
   sessionLabel = 'Active Session',
+  userAvatarUrl,
   onSignOut,
 }) => {
   const { theme, toggleTheme } = useTheme();
@@ -464,9 +466,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }`}
           >
             <div className="flex items-center gap-2.5 overflow-hidden">
-              <div className="w-7 h-7 rounded-full bg-black/5 dark:bg-white/10 text-[#1D1D1F] dark:text-[#F5F5F7] flex items-center justify-center shrink-0">
-                <User className="w-3.5 h-3.5" />
-              </div>
+              {userAvatarUrl ? (
+                <img
+                  src={userAvatarUrl}
+                  alt={userLabel}
+                  className="w-7 h-7 rounded-full object-cover border border-black/10 dark:border-white/15 shrink-0"
+                />
+              ) : (
+                <div className="w-7 h-7 rounded-full bg-black/5 dark:bg-white/10 text-[#1D1D1F] dark:text-[#F5F5F7] flex items-center justify-center shrink-0">
+                  <User className="w-3.5 h-3.5" />
+                </div>
+              )}
               {(!collapsed || mobileOpen) && (
                 <div className="overflow-hidden">
                   <div className="text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
