@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { SignIn } from '@clerk/clerk-react';
+import { SignIn, useAuth } from '@clerk/clerk-react';
 import {
   ArrowRight,
   ArrowLeft,
@@ -16,6 +16,37 @@ interface LoginPageProps {
   onNavigate: (route: 'landing' | 'login' | 'terms' | 'app') => void;
   onLoginSuccess: (userId: string) => void;
   clerkEnabled?: boolean;
+}
+
+function ClerkSignInPanel({ onSignedIn }: { onSignedIn: () => void }) {
+  const { isLoaded, isSignedIn } = useAuth();
+
+  useEffect(() => {
+    if (isLoaded && isSignedIn) {
+      onSignedIn();
+    }
+  }, [isLoaded, isSignedIn, onSignedIn]);
+
+  if (!isLoaded || isSignedIn) {
+    return (
+      <div className="py-12 text-xs text-[#86868B]">
+        {isSignedIn ? 'Redirecting to workspace...' : 'Loading sign-in...'}
+      </div>
+    );
+  }
+
+  const appRedirectUrl = `${window.location.origin}/#/app`;
+  return (
+    <div className="flex justify-center">
+      <SignIn
+        routing="hash"
+        forceRedirectUrl={appRedirectUrl}
+        fallbackRedirectUrl={appRedirectUrl}
+        signUpForceRedirectUrl={appRedirectUrl}
+        signUpFallbackRedirectUrl={appRedirectUrl}
+      />
+    </div>
+  );
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({
@@ -77,9 +108,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </div>
 
           {clerkEnabled ? (
-            <div className="flex justify-center">
-              <SignIn routing="hash" forceRedirectUrl="#/app" />
-            </div>
+            <ClerkSignInPanel onSignedIn={() => onNavigate('app')} />
           ) : (
             <div className="bg-[#FFFFFF] dark:bg-[#161617] border border-[#D2D2D7]/70 dark:border-white/10 rounded-2xl sm:rounded-3xl p-7 md:p-8 shadow-elevated text-left">
               <div className="mb-5 p-3.5 rounded-xl bg-[#0071E3]/10 border border-[#0071E3]/20 text-xs flex items-start gap-2.5 text-[#1D1D1F] dark:text-[#F5F5F7]">

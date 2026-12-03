@@ -13,8 +13,8 @@ export const isClerkConfigured =
   !clerkPubKey.includes('...');
 
 // Component to bind Clerk auth token to apiClient
-function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
-  const { getToken } = useAuth();
+function ClerkAuthBridge() {
+  const { getToken, signOut } = useAuth();
 
   useEffect(() => {
     setAuthTokenGetter(async () => {
@@ -26,7 +26,7 @@ function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
     });
   }, [getToken]);
 
-  return <>{children}</>;
+  return <App clerkEnabled={true} onClerkSignOut={() => signOut()} />;
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -35,9 +35,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <ThemeProvider>
         {isClerkConfigured ? (
           <ClerkProvider publishableKey={clerkPubKey}>
-            <ClerkAuthBridge>
-              <App clerkEnabled={true} />
-            </ClerkAuthBridge>
+            <ClerkAuthBridge />
           </ClerkProvider>
         ) : (
           <App clerkEnabled={false} />

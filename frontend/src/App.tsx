@@ -15,14 +15,20 @@ type Route = 'landing' | 'login' | 'terms' | 'app';
 
 function getInitialRoute(): Route {
   if (typeof window === 'undefined') return 'landing';
-  const hash = window.location.hash.toLowerCase();
-  if (hash === '#/login' || hash === '#login') return 'login';
-  if (hash === '#/terms' || hash === '#terms') return 'terms';
-  if (hash === '#/app' || hash === '#app') return 'app';
+  const hash = window.location.hash.toLowerCase().split('?')[0];
+  if (hash === '#/login' || hash.startsWith('#/login/') || hash === '#login') return 'login';
+  if (hash === '#/terms' || hash.startsWith('#/terms/') || hash === '#terms') return 'terms';
+  if (hash === '#/app' || hash.startsWith('#/app/') || hash === '#app') return 'app';
   return 'landing';
 }
 
-export function App({ clerkEnabled = false }: { clerkEnabled?: boolean }) {
+export function App({
+  clerkEnabled = false,
+  onClerkSignOut,
+}: {
+  clerkEnabled?: boolean;
+  onClerkSignOut?: () => Promise<void> | void;
+}) {
   const [currentRoute, setCurrentRoute] = useState<Route>(getInitialRoute);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'qa'>('dashboard');
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -161,6 +167,14 @@ export function App({ clerkEnabled = false }: { clerkEnabled?: boolean }) {
         setActiveTab={setActiveTab}
         documentCount={documents.length}
         onNavigate={navigateTo}
+        onSignOut={
+          clerkEnabled && onClerkSignOut
+            ? async () => {
+                await onClerkSignOut();
+                navigateTo('landing');
+              }
+            : undefined
+        }
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
         userLabel={clerkEnabled ? 'Authenticated User' : 'Local Demo'}
