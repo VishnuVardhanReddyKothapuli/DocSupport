@@ -49,7 +49,7 @@ class LLMService:
 
         try:
             from groq import Groq
-            client = Groq(api_key=groq_key)
+            client = Groq(api_key=groq_key, timeout=30.0)
 
             candidate_models = [
                 settings.GROQ_MODEL,
@@ -107,111 +107,63 @@ class LLMService:
             logger.info("Gemini API key not configured or contains placeholder.")
             return None, None
 
+        def _normalize_gemini_model(name: str) -> str:
+            clean = (name or "").replace("models/", "").strip()
+            if clean.startswith(("gemini-2.5-", "gemini-2.0-", "gemini-1.5-")):
+                return "gemini-4-hydrogen"
+            return clean
+
         candidate_models = [
-            settings.GEMINI_MODEL,
-            settings.GEMINI_FALLBACK_MODEL,
-            "gemini-2.5-flash",
-            "gemini-2.0-flash",
-            "gemini-1.5-flash",
-            "gemini-1.5-pro",
-            "gemini-2.5-pro"
+            _normalize_gemini_model(settings.GEMINI_MODEL),
+            _normalize_gemini_model(settings.GEMINI_FALLBACK_MODEL),
+            "gemini-4-hydrogen",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
         ]
 
         seen = set()
         models_to_try = [m for m in candidate_models if m and not (m in seen or seen.add(m))]
 
-        # Method 1: Google GenAI Client (google.genai SDK)
+        # Google GenAI Client (Interactions API on SDK >= 3.5.0, generate_content fallback on older SDK)
         try:
             from google import genai
             from google.genai import types
-            client = genai.Client(api_key=gemini_key)
+            client = genai.Client(api_key=gemini_key, http_options={"timeout": 30000})
 
             for model_candidate in models_to_try:
                 try:
                     clean_model = model_candidate.replace("models/", "")
                     logger.info(f"Attempting Google GenAI inference with model: {clean_model}")
-                    response = client.models.generate_content(
-                        model=clean_model,
-                        contents=user_content,
-                        config=types.GenerateContentConfig(
+                    if hasattr(client, "interactions"):
+                        interaction = client.interactions.create(
+                            model=clean_model,
+                            input=user_content,
                             system_instruction=SYSTEM_PROMPT,
-                            temperature=temperature,
-                            max_output_tokens=1024
+                            generation_config={"max_output_tokens": 32768},
+                            store=False,
                         )
-                    )
-                    if response and response.text:
-                        ans = response.text.strip()
-                        if ans:
-                            return ans, clean_model
+                        ans = (getattr(interaction, "output_text", None) or "").strip()
+                    else:
+                        response = client.models.generate_content(
+                            model=clean_model,
+                            contents=user_content,
+                            config=types.GenerateContentConfig(
+                                system_instruction=SYSTEM_PROMPT,
+                                temperature=temperature,
+                                max_output_tokens=4096
+                            )
+                        )
+                        ans = (response.text or "").strip() if response and response.text else ""
+                    if ans:
+                        return ans, clean_model
                 except Exception as sdk_err:
+                    err_str = str(sdk_err).lower()
                     logger.warning(f"Google GenAI model '{model_candidate}' failed: {sdk_err}")
+                    if "api_key" in err_str or "401" in err_str or "403" in err_str or "permission" in err_str:
+                        break
                     continue
         except Exception as init_err:
             logger.debug(f"google.genai client initialization error: {init_err}")
-
-        # Method 2: Legacy google.generativeai SDK fallback
-        try:
-            import google.generativeai as legacy_genai
-            legacy_genai.configure(api_key=gemini_key)
-
-            for model_candidate in models_to_try:
-                try:
-                    clean_model = model_candidate.replace("models/", "")
-                    logger.info(f"Attempting google.generativeai inference with model: {clean_model}")
-                    model = legacy_genai.GenerativeModel(
-                        model_name=clean_model,
-                        system_instruction=SYSTEM_PROMPT
-                    )
-                    response = model.generate_content(
-                        user_content,
-                        generation_config={
-                            "temperature": temperature,
-                            "max_output_tokens": 1024
-                        }
-                    )
-                    if response and response.text:
-                        ans = response.text.strip()
-                        if ans:
-                            return ans, clean_model
-                except Exception as legacy_err:
-                    logger.warning(f"Legacy Gemini model '{model_candidate}' failed: {legacy_err}")
-                    continue
-        except Exception as legacy_init_err:
-            logger.debug(f"google.generativeai initialization error: {legacy_init_err}")
-
-        # Method 3: Direct HTTPS REST API fallback
-        try:
-            import httpx
-            for model_candidate in models_to_try:
-                try:
-                    clean_model = model_candidate.replace("models/", "")
-                    logger.info(f"Attempting Gemini REST API inference with model: {clean_model}")
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{clean_model}:generateContent?key={gemini_key}"
-                    payload = {
-                        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-                        "contents": [{"parts": [{"text": user_content}]}],
-                        "generationConfig": {
-                            "temperature": temperature,
-                            "maxOutputTokens": 1024
-                        }
-                    }
-                    resp = httpx.post(url, json=payload, timeout=25.0)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        candidates = data.get("candidates", [])
-                        if candidates:
-                            parts = candidates[0].get("content", {}).get("parts", [])
-                            if parts:
-                                ans = parts[0].get("text", "").strip()
-                                if ans:
-                                    return ans, clean_model
-                    else:
-                        logger.warning(f"Gemini REST API '{clean_model}' returned HTTP {resp.status_code}: {resp.text[:200]}")
-                except Exception as rest_err:
-                    logger.warning(f"Gemini REST candidate '{model_candidate}' failed: {rest_err}")
-                    continue
-        except Exception as rest_err:
-            logger.error(f"Gemini REST fallback failed: {rest_err}")
 
         return None, None
 
@@ -283,22 +235,11 @@ ANSWER (Grounded strictly in above context with bracketed citations [1], [2], or
             logger.info(f"Failover successful: '{second_provider}' generated answer with model '{model}'")
             return ans, second_provider, model or second_provider
 
-        # Both providers failed -> Local grounded heuristic fallback
+        # Both providers failed -> abstain cleanly rather than returning raw truncated text
         logger.error(
-            f"Both primary ('{first_provider}') and backup ('{second_provider}') providers failed. "
-            f"Falling back to local grounded token overlap heuristic."
+            f"Both primary ('{first_provider}') and backup ('{second_provider}') providers failed."
         )
-
-        query_words = set(query.lower().split())
-        best_chunk = citations[0]
-        chunk_words = set(best_chunk.content.lower().split())
-        overlap = query_words.intersection(chunk_words)
-
-        if len(overlap) < 2:
-            return ABSTENTION_PHRASE, "heuristic", "abstention"
-
-        fallback_ans = f"Based on the provided source [1] ({best_chunk.file_path or 'document'}):\n\n{best_chunk.content[:400]}..."
-        return fallback_ans, "heuristic", "local_overlap"
+        return ABSTENTION_PHRASE, "unavailable", "none"
 
     @classmethod
     def generate_grounded_answer(

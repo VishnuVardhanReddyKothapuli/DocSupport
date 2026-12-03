@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { DocumentItem } from '../api/sourceIngestion';
 import { queryKnowledge, Citation } from '../api/queryResponse';
+import { extractApiError } from '../api/apiClient';
 import { ChatMessage, Message } from './ChatMessage';
 import { Badge } from './ui/badge';
 import { MotionButton } from './ui/button';
@@ -21,6 +22,8 @@ interface QAWorkspaceProps {
   selectedDoc: DocumentItem | null;
   onSelectDoc: (doc: DocumentItem) => void;
   onSwitchToDashboard: () => void;
+  messages: Message[];
+  onUpdateMessages: (updater: (prev: Message[]) => Message[]) => void;
 }
 
 export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
@@ -28,12 +31,15 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
   selectedDoc,
   onSelectDoc,
   onSwitchToDashboard,
+  messages,
+  onUpdateMessages,
 }) => {
-  const [messages, setMessages] = useState<Message[]>([]);
   const [inputQuery, setInputQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
   const [topK, setTopK] = useState(5);
+  const [preferredProvider, setPreferredProvider] = useState<'auto' | 'groq' | 'gemini'>('auto');
+  const [showMobileInspector, setShowMobileInspector] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const completedDocs = documents.filter((d) => d.status === 'COMPLETED');
@@ -49,22 +55,27 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
 
   const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!inputQuery.trim() || !selectedDoc || loading) return;
+    const trimmed = inputQuery.trim();
+    if (trimmed.length < 2 || !selectedDoc || loading) return;
 
     const userMsg: Message = {
       id: `user-${Date.now()}`,
       sender: 'user',
-      content: inputQuery.trim(),
+      content: trimmed,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    setMessages((prev) => [...prev, userMsg]);
-    const currentQuery = inputQuery.trim();
+    onUpdateMessages((prev) => [...prev, userMsg]);
     setInputQuery('');
     setLoading(true);
 
     try {
-      const response = await queryKnowledge(selectedDoc.id, currentQuery, topK);
+      const response = await queryKnowledge(
+        selectedDoc.id,
+        trimmed,
+        topK,
+        preferredProvider === 'auto' ? undefined : preferredProvider
+      );
 
       const assistantMsg: Message = {
         id: `assistant-${Date.now()}`,
@@ -79,7 +90,7 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
         llmModel: response.llm_model,
       };
 
-      setMessages((prev) => [...prev, assistantMsg]);
+      onUpdateMessages((prev) => [...prev, assistantMsg]);
       if (response.citations && response.citations.length > 0) {
         setSelectedCitation(response.citations[0]);
       }
@@ -87,25 +98,25 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
       const errMsg: Message = {
         id: `assistant-err-${Date.now()}`,
         sender: 'assistant',
-        content: `Error executing query: ${err.response?.data?.detail || err.message}`,
+        content: `Error executing query: ${extractApiError(err, 'Request failed')}`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         abstained: true,
         abstentionReason: 'System communication failure',
       };
-      setMessages((prev) => [...prev, errMsg]);
+      onUpdateMessages((prev) => [...prev, errMsg]);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex-1 flex flex-col md:flex-row h-full overflow-hidden bg-[#FBFBFD] dark:bg-[#000000] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors duration-200">
+    <div className="flex-1 flex flex-col md:flex-row h-full overflow-hidden bg-[#FBFBFD] dark:bg-[#000000] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors duration-200 relative">
       {/* Central Chat Workspace */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden border-r border-[#D2D2D7]/50 dark:border-white/10">
+      <div className="flex-1 flex flex-col min-h-0 overflow-hidden md:border-r border-[#D2D2D7]/50 dark:border-white/10">
         {/* Workspace Control Bar */}
-        <div className="px-6 py-3 border-b border-[#D2D2D7]/50 dark:border-white/10 bg-[#F5F5F7]/80 dark:bg-[#161617]/80 backdrop-blur-sm flex items-center justify-between gap-4">
+        <div className="px-4 sm:px-6 py-3 border-b border-[#D2D2D7]/50 dark:border-white/10 bg-[#F5F5F7]/80 dark:bg-[#161617]/80 backdrop-blur-sm flex flex-wrap items-center justify-between gap-3">
           {/* Target source selector */}
-          <div className="flex items-center gap-2.5 overflow-hidden">
+          <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
             <span className="text-[11px] font-mono text-[#86868B] shrink-0 font-medium">
               Source:
             </span>
@@ -115,7 +126,6 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
                 const found = documents.find((d) => d.id === e.target.value);
                 if (found) {
                   onSelectDoc(found);
-                  setMessages([]);
                   setSelectedCitation(null);
                 }
               }}
@@ -257,9 +267,9 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
               type="submit"
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
-              disabled={!selectedDoc || !inputQuery.trim() || loading}
+              disabled={!selectedDoc || inputQuery.trim().length < 2 || loading}
               className="p-3 rounded-full bg-[#0071E3] hover:bg-[#0077ED] text-white text-xs font-medium transition-opacity disabled:opacity-40 cursor-pointer shadow-xs"
-              title="Submit Query"
+              title="Submit Query (min 2 characters)"
             >
               <Send className="w-4 h-4" />
             </motion.button>
@@ -267,14 +277,74 @@ export const QAWorkspace: React.FC<QAWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Right Drawer: Citation Inspector */}
-      <div className="w-full md:w-80 lg:w-96 bg-[#F5F5F7] dark:bg-[#161617] border-l border-[#D2D2D7]/50 dark:border-white/10 flex flex-col shrink-0 overflow-y-auto">
-        <div className="p-4 border-b border-[#D2D2D7]/50 dark:border-white/10 flex items-center justify-between">
+      {/* Right Drawer: Citation Inspector (toggleable on mobile, docked on md+) */}
+      <div className="md:hidden border-t border-[#D2D2D7]/50 dark:border-white/10 bg-[#F5F5F7] dark:bg-[#161617] px-4 py-2 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => setShowMobileInspector((v) => !v)}
+          className="text-xs font-semibold text-[#0071E3] flex items-center gap-1.5"
+        >
+          <Quote className="w-3.5 h-3.5" />
+          <span>{showMobileInspector ? 'Hide Citation Inspector' : 'Show Citation Inspector'}</span>
+        </button>
+        <div className="flex items-center gap-2 text-[11px]">
+          <select
+            aria-label="Top K chunks"
+            value={topK}
+            onChange={(e) => setTopK(Number(e.target.value))}
+            className="px-2 py-1 rounded-md border border-[#D2D2D7]/60 dark:border-white/10 bg-white dark:bg-[#1D1D1F] font-mono text-[10px]"
+          >
+            <option value={3}>top_k: 3</option>
+            <option value={5}>top_k: 5</option>
+            <option value={8}>top_k: 8</option>
+            <option value={10}>top_k: 10</option>
+          </select>
+          <select
+            aria-label="Preferred LLM provider"
+            value={preferredProvider}
+            onChange={(e) => setPreferredProvider(e.target.value as 'auto' | 'groq' | 'gemini')}
+            className="px-2 py-1 rounded-md border border-[#D2D2D7]/60 dark:border-white/10 bg-white dark:bg-[#1D1D1F] font-mono text-[10px]"
+          >
+            <option value="auto">LLM: Auto</option>
+            <option value="groq">Groq</option>
+            <option value="gemini">Gemini</option>
+          </select>
+        </div>
+      </div>
+      <div
+        className={`${
+          showMobileInspector ? 'flex max-h-72' : 'hidden'
+        } md:flex md:max-h-none w-full md:w-80 lg:w-96 bg-[#F5F5F7] dark:bg-[#161617] border-l border-[#D2D2D7]/50 dark:border-white/10 flex-col shrink-0 overflow-y-auto`}
+      >
+        <div className="p-4 border-b border-[#D2D2D7]/50 dark:border-white/10 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Quote className="w-3.5 h-3.5 text-[#0071E3]" />
             <h4 className="font-semibold text-xs tracking-wider uppercase text-[#1D1D1F] dark:text-[#F5F5F7]">
               Citation Inspector
             </h4>
+          </div>
+          <div className="hidden md:flex items-center gap-1.5">
+            <select
+              aria-label="Top K chunks"
+              value={topK}
+              onChange={(e) => setTopK(Number(e.target.value))}
+              className="px-1.5 py-0.5 rounded border border-[#D2D2D7]/60 dark:border-white/10 bg-white dark:bg-[#1D1D1F] font-mono text-[10px]"
+            >
+              <option value={3}>k=3</option>
+              <option value={5}>k=5</option>
+              <option value={8}>k=8</option>
+              <option value={10}>k=10</option>
+            </select>
+            <select
+              aria-label="Preferred LLM provider"
+              value={preferredProvider}
+              onChange={(e) => setPreferredProvider(e.target.value as 'auto' | 'groq' | 'gemini')}
+              className="px-1.5 py-0.5 rounded border border-[#D2D2D7]/60 dark:border-white/10 bg-white dark:bg-[#1D1D1F] font-mono text-[10px]"
+            >
+              <option value="auto">Auto</option>
+              <option value="groq">Groq</option>
+              <option value="gemini">Gemini</option>
+            </select>
           </div>
           {selectedCitation && (
             <Badge variant="glow" className="font-mono text-[10px]">

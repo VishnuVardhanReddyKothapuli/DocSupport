@@ -1,5 +1,5 @@
 # DocSupport — Full-Stack RAG Knowledge Assistant
-
+Live Link- https://docsupport24.duckdns.org
 DocSupport is a full-stack, document-grounded Retrieval-Augmented Generation (RAG) platform and knowledge assistant. It allows users to upload multi-format documents, ask questions in natural language, and receive context-aware, verifiable answers backed by exact source citations.
 
 Orchestrated with **LangGraph**, **FastAPI**, **PostgreSQL with pgvector**, and **React 19**, DocSupport enforces dual guardrails that screen prompt injections, check evidence sufficiency, and explicitly abstain when factual evidence is absent—mitigating hallucinations and ensuring accountable answers.
@@ -336,6 +336,12 @@ The fastest, most cost-effective path to launch DocSupport on AWS:
 ### Option B: Enterprise Production via AWS ECS Fargate + RDS + CloudFront
 
 For high availability, auto-scaling, and managed operations:
+
+### Option C: Production AWS Deployment (ECS Fargate + RDS + S3 + CloudFront)
+
+For complete production AWS setup—including **Terraform IaC** (`infra/terraform/`), **S3 private PDF storage**, **CloudWatch JSON logging**, **GitHub Actions OIDC CI/CD**, **Secrets Manager**, and **rollback/cleanup**—see the dedicated deployment guide:
+
+➡️ **[AWS_DEPLOYMENT.md](AWS_DEPLOYMENT.md)**
 
 1. **Database — Amazon RDS for PostgreSQL 16**:
    - Engine: PostgreSQL 16.2+

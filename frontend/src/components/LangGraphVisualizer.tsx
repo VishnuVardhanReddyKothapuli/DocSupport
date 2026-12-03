@@ -38,7 +38,7 @@ const NODES: NodeData[] = [
     title: "Evidence Grade",
     shortDesc: "Evaluates if retrieved chunks meet minimum relevance thresholds.",
     details: "Calculates relevance score. If cosine similarity falls below threshold, the state machine branches to the abstention node instead of guessing.",
-    metric: "Threshold > 0.78",
+    metric: "Threshold >= 0.25",
     icon: Scale,
   },
   {

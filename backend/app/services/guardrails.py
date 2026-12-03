@@ -86,13 +86,16 @@ class DualGuardrailEngine:
         verified_citations: List[Citation] = []
         if cited_indices:
             # Map [1] to citations[0], [2] to citations[1] (1-indexed)
-            for idx in cited_indices:
+            for idx in sorted(cited_indices):
                 zero_idx = idx - 1
                 if 0 <= zero_idx < len(citations):
                     verified_citations.append(citations[zero_idx])
-        
-        # If citations weren't explicitly bracketed in text by model, include top relevant retrieved chunks
-        if not verified_citations:
+            # Reject if the model only cited out-of-range / hallucinated indices
+            if not verified_citations:
+                logger.warning(f"Output Guardrail triggered: model cited invalid indices {cited_indices}.")
+                return False, True, ABSTENTION_PHRASE, []
+        else:
+            # Model produced an answer without explicit [N] brackets; attach top retrieved evidence
             verified_citations = citations[:3]
 
         return True, False, clean_ans, verified_citations

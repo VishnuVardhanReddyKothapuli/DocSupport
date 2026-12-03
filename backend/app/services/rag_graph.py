@@ -1,3 +1,4 @@
+import asyncio
 import time
 import logging
 from typing import TypedDict, List, Optional, Dict, Any
@@ -62,7 +63,8 @@ async def node_retrieve(state: RAGGraphState) -> Dict[str, Any]:
         db=db,
         document_id=doc_uuid,
         query=state["query"],
-        top_k=state.get("top_k", 5)
+        top_k=state.get("top_k", 5),
+        user_id=state.get("user_id"),
     )
     elapsed = (time.time() - t0) * 1000
 
@@ -93,7 +95,8 @@ async def node_grade_retrieval(state: RAGGraphState) -> Dict[str, Any]:
 async def node_generate(state: RAGGraphState) -> Dict[str, Any]:
     """Node 4: Generates strictly grounded response using Groq / Gemini with automatic mutual failover."""
     t0 = time.time()
-    raw_answer, provider_used, model_used = LLMService.generate_grounded_answer_with_metadata(
+    raw_answer, provider_used, model_used = await asyncio.to_thread(
+        LLMService.generate_grounded_answer_with_metadata,
         query=state["query"],
         citations=state["citations"],
         temperature=0.1,
@@ -106,7 +109,7 @@ async def node_generate(state: RAGGraphState) -> Dict[str, Any]:
         from app.config import settings
         LangfuseService.log_llm_generation(
             trace=trace,
-            model=model_used or settings.GROQ_MODEL,
+            model=model_used or (settings.GEMINI_MODEL if provider_used == "gemini" else settings.GROQ_MODEL),
             prompt=state["query"],
             output=raw_answer,
             latency_ms=elapsed,
@@ -147,6 +150,17 @@ async def node_abstain(state: RAGGraphState) -> Dict[str, Any]:
     """Fallback node when input security or retrieval fails."""
     reason = state.get("input_rejection_reason") or state.get("abstention_reason") or "Evidence missing in source document."
     ans = "Your query was rejected by the input security guardrail." if not state.get("is_safe", True) else ABSTENTION_PHRASE
+
+    trace = state.get("langfuse_trace")
+    if trace:
+        LangfuseService.log_output_guardrail(
+            trace=trace,
+            is_grounded=False,
+            abstained=True,
+            citations_count=0,
+            abstention_reason=reason,
+        )
+
     return {
         "final_answer": ans,
         "abstained": True,

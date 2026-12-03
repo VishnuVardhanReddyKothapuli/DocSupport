@@ -22,7 +22,10 @@ def get_embedding_model():
         logger.info("Embedding model loaded successfully.")
         return _MODEL_INSTANCE
     except Exception as e:
-        logger.warning(f"Could not load SentenceTransformer '{settings.EMBEDDING_MODEL_NAME}': {e}. Using deterministic semantic embedding fallback.")
+        if settings.STRICT_EMBEDDINGS and settings.ENVIRONMENT != "test":
+            logger.error(f"Failed to load SentenceTransformer '{settings.EMBEDDING_MODEL_NAME}': {e}")
+            raise RuntimeError(f"Embedding model '{settings.EMBEDDING_MODEL_NAME}' failed to load: {e}") from e
+        logger.warning(f"Could not load SentenceTransformer '{settings.EMBEDDING_MODEL_NAME}': {e}. Using deterministic test fallback.")
         return None
 
 def deterministic_vector(text: str, dim: int = 768) -> List[float]:

@@ -92,18 +92,24 @@ class GitLoaderService:
 
     def _clone_repository(self, target_dir: str) -> str:
         """Executes shallow clone with depth=1 and retrieves latest commit hash."""
+        if self.branch and self.branch.startswith("-"):
+            raise ValueError("Invalid branch name: cannot start with '-'.")
+        if self.repo_url.strip().startswith("-"):
+            raise ValueError("Invalid repository URL: cannot start with '-'.")
+
         clone_url = self._prepare_clone_url()
-        clone_cmd = ["git", "clone", "--depth", "1"]
-        
+        clone_cmd = ["git", "-c", "protocol.file.allow=never", "clone", "--depth", "1"]
+
         if self.branch:
             clone_cmd.extend(["--branch", self.branch])
-            
-        clone_cmd.extend([clone_url, target_dir])
-        
-        # Avoid hanging on interactive git credential prompts
+
+        clone_cmd.extend(["--", clone_url, target_dir])
+
+        # Avoid hanging on interactive git credential prompts and skip LFS smudge
         env = os.environ.copy()
         env["GIT_TERMINAL_PROMPT"] = "0"
-        
+        env["GIT_LFS_SKIP_SMUDGE"] = "1"
+
         logger.info(f"Cloning repository {self.repo_url} (branch: {self.branch or 'default'})...")
         res = subprocess.run(
             clone_cmd,
@@ -115,6 +121,8 @@ class GitLoaderService:
         )
         if res.returncode != 0:
             err_msg = res.stderr.strip() or res.stdout.strip()
+            if self.access_token:
+                err_msg = err_msg.replace(self.access_token, "***")
             raise RuntimeError(f"Git clone failed: {err_msg}")
 
         # Retrieve commit hash
@@ -130,20 +138,30 @@ class GitLoaderService:
         return commit_hash
 
     def _is_binary_file(self, file_path: Path) -> bool:
-        """Check if file contains null bytes indicative of binary data."""
+        """Check if file contains null bytes or invalid UTF-8 indicative of binary data."""
         try:
-            with open(file_path, "tr") as check_file:
-                check_file.read(1024)
-                return False
-        except UnicodeDecodeError:
-            return True
+            with open(file_path, "rb") as check_file:
+                sample = check_file.read(4096)
+            if b"\x00" in sample:
+                return True
+            sample.decode("utf-8")
+            return False
         except Exception:
             return True
 
     def _should_index_file(self, file_path: Path, rel_path: str) -> bool:
         """Check if file matches allowed extensions, sizes, and exclusions."""
-        # Check ignored file names
+        name_lower = file_path.name.lower()
+        # Check ignored file names and secret/credential files
         if file_path.name in IGNORED_FILES:
+            return False
+        if (
+            name_lower.startswith(".env")
+            or name_lower.startswith("secrets.")
+            or name_lower.startswith("secret.")
+            or name_lower.startswith("credentials.")
+            or name_lower.endswith((".pem", ".key", ".p12", ".pfx"))
+        ):
             return False
             
         # Check minified assets
@@ -248,10 +266,19 @@ class GitLoaderService:
                         logger.warning(f"Error processing file {rel_path}: {fe}")
 
         finally:
-            # Guarantee cleanup to prevent disk exhaustion
+            # Guarantee cleanup even when .git/objects/pack files are read-only on Windows
             if os.path.exists(temp_dir):
+                import stat
+
+                def _force_remove_readonly(func, path, exc_info):
+                    try:
+                        os.chmod(path, stat.S_IWRITE)
+                        func(path)
+                    except Exception:
+                        pass
+
                 try:
-                    shutil.rmtree(temp_dir, ignore_errors=True)
+                    shutil.rmtree(temp_dir, onerror=_force_remove_readonly)
                     logger.info(f"Cleaned up temporary GitLoader directory {temp_dir}")
                 except Exception as ce:
                     logger.warning(f"Failed to remove temp dir {temp_dir}: {ce}")

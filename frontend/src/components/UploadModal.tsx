@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, 
@@ -6,6 +6,7 @@ import {
   Globe, 
   Video, 
   AlignLeft, 
+  FileCode,
   AlertCircle,
   Plus
 } from 'lucide-react';
@@ -14,8 +15,10 @@ import {
   ingestTextDocument, 
   ingestWebDocument, 
   ingestYouTubeDocument, 
+  ingestGitRepository,
   DocumentItem
 } from '../api/sourceIngestion';
+import { extractApiError } from '../api/apiClient';
 import { MotionButton } from './ui/button';
 
 interface UploadModalProps {
@@ -24,12 +27,13 @@ interface UploadModalProps {
   onSuccess: (newDoc: DocumentItem) => void;
 }
 
-type TabType = 'PDF' | 'WEBSITE' | 'YOUTUBE' | 'TEXT';
+type TabType = 'PDF' | 'WEBSITE' | 'YOUTUBE' | 'TEXT' | 'GIT';
 
 export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuccess }) => {
   const [activeTab, setActiveTab] = useState<TabType>('PDF');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   // PDF state
   const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -45,6 +49,42 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
   // Text state
   const [textTitle, setTextTitle] = useState('');
   const [textContent, setTextContent] = useState('');
+
+  // Git state
+  const [gitUrl, setGitUrl] = useState('');
+  const [gitBranch, setGitBranch] = useState('');
+  const [gitName, setGitName] = useState('');
+  const [gitToken, setGitToken] = useState('');
+
+  // Reset form state whenever modal opens/closes
+  useEffect(() => {
+    if (!isOpen) {
+      setError(null);
+      setLoading(false);
+      setIsDragging(false);
+      setPdfFile(null);
+      setWebUrl('');
+      setWebTitle('');
+      setYtUrl('');
+      setYtTitle('');
+      setTextTitle('');
+      setTextContent('');
+      setGitUrl('');
+      setGitBranch('');
+      setGitName('');
+      setGitToken('');
+    }
+  }, [isOpen]);
+
+  // Close on Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !loading) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, loading, onClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,16 +103,27 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
       } else if (activeTab === 'YOUTUBE') {
         if (!ytUrl.trim()) throw new Error('YouTube URL is required');
         createdDoc = await ingestYouTubeDocument(ytUrl.trim(), ytTitle.trim() || undefined);
+      } else if (activeTab === 'GIT') {
+        if (!gitUrl.trim()) throw new Error('Repository URL is required');
+        createdDoc = await ingestGitRepository(
+          gitUrl.trim(),
+          gitBranch.trim() || undefined,
+          undefined,
+          gitToken.trim() || undefined,
+          gitName.trim() || undefined
+        );
       } else {
         if (!textTitle.trim()) throw new Error('Title is required');
-        if (!textContent.trim()) throw new Error('Content is required');
+        if (textContent.trim().length < 10) {
+          throw new Error('Content must be at least 10 characters long');
+        }
         createdDoc = await ingestTextDocument(textTitle.trim(), textContent.trim());
       }
 
       onSuccess(createdDoc);
       onClose();
     } catch (err: any) {
-      setError(err.response?.data?.detail || err.message || 'Ingestion failed');
+      setError(extractApiError(err, 'Ingestion failed'));
     } finally {
       setLoading(false);
     }
@@ -83,12 +134,18 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
     { id: 'WEBSITE', label: 'Web Page', icon: Globe },
     { id: 'YOUTUBE', label: 'Video Transcript', icon: Video },
     { id: 'TEXT', label: 'Raw Text / Notes', icon: AlignLeft },
+    { id: 'GIT', label: 'Git Repository', icon: FileCode },
   ];
 
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add knowledge source"
+        >
           {/* Animated Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -179,11 +236,41 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
               {/* PDF TAB */}
               {activeTab === 'PDF' && (
                 <div className="space-y-4">
-                  <motion.div 
+                  <motion.div
+                    role="button"
+                    tabIndex={0}
                     whileHover={{ scale: 1.01 }}
                     whileTap={{ scale: 0.99 }}
-                    className="border-2 border-dashed border-[#D2D2D7] dark:border-white/20 hover:border-[#0071E3] rounded-2xl p-8 text-center cursor-pointer transition-colors bg-white dark:bg-[#000000]"
+                    className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-colors bg-white dark:bg-[#000000] ${
+                      isDragging
+                        ? 'border-[#0071E3] bg-[#0071E3]/5'
+                        : 'border-[#D2D2D7] dark:border-white/20 hover:border-[#0071E3]'
+                    }`}
                     onClick={() => document.getElementById('pdf-file-input')?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        document.getElementById('pdf-file-input')?.click();
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={() => setIsDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      const dropped = e.dataTransfer.files?.[0];
+                      if (dropped) {
+                        if (!dropped.name.toLowerCase().endsWith('.pdf')) {
+                          setError('Only PDF files (.pdf) are supported.');
+                          return;
+                        }
+                        setError(null);
+                        setPdfFile(dropped);
+                      }
+                    }}
                   >
                     <FileText className="w-10 h-10 text-[#0071E3] mx-auto mb-2" />
                     <p className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
@@ -300,6 +387,63 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
                       onChange={(e) => setTextContent(e.target.value)}
                       required
                       className="w-full px-3.5 py-2.5 rounded-xl border border-[#D2D2D7]/60 dark:border-white/15 bg-white dark:bg-[#000000] text-xs font-mono focus:outline-none focus:border-[#0071E3] transition-colors resize-none leading-relaxed"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* GIT TAB */}
+              {activeTab === 'GIT' && (
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7] mb-1.5">
+                      Repository HTTPS URL <span className="text-[#FF3B30]">*</span>
+                    </label>
+                    <input
+                      type="url"
+                      placeholder="https://github.com/owner/repository"
+                      value={gitUrl}
+                      onChange={(e) => setGitUrl(e.target.value)}
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D2D2D7]/60 dark:border-white/15 bg-white dark:bg-[#000000] text-xs text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#0071E3] transition-colors"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7] mb-1.5">
+                        Branch (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="main"
+                        value={gitBranch}
+                        onChange={(e) => setGitBranch(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#D2D2D7]/60 dark:border-white/15 bg-white dark:bg-[#000000] text-xs text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#0071E3] transition-colors"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7] mb-1.5">
+                        Display Name (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Custom repo label"
+                        value={gitName}
+                        onChange={(e) => setGitName(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#D2D2D7]/60 dark:border-white/15 bg-white dark:bg-[#000000] text-xs text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#0071E3] transition-colors"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7] mb-1.5">
+                      Personal Access Token (Private Repos Only)
+                    </label>
+                    <input
+                      type="password"
+                      placeholder="ghp_... (never stored)"
+                      value={gitToken}
+                      onChange={(e) => setGitToken(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D2D2D7]/60 dark:border-white/15 bg-white dark:bg-[#000000] text-xs text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#0071E3] transition-colors"
                     />
                   </div>
                 </div>

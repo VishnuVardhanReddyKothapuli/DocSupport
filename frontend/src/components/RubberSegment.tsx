@@ -169,7 +169,8 @@ const RubberSegment: React.FC<RubberSegmentProps> = ({
       committed.current = index;
       jumpTo(index);
     }
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index]);
 
   useEffect(
     () => () => {

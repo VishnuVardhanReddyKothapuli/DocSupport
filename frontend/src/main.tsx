@@ -3,10 +3,14 @@ import ReactDOM from 'react-dom/client';
 import { ClerkProvider, useAuth } from '@clerk/clerk-react';
 import App from './App';
 import { ThemeProvider } from './components/ThemeContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { setAuthTokenGetter } from './api/apiClient';
 import './index.css';
 
-const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+const clerkPubKey = (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || '').trim();
+export const isClerkConfigured =
+  (clerkPubKey.startsWith('pk_test_') || clerkPubKey.startsWith('pk_live_')) &&
+  !clerkPubKey.includes('...');
 
 // Component to bind Clerk auth token to apiClient
 function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
@@ -27,16 +31,18 @@ function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <ThemeProvider>
-      {clerkPubKey && clerkPubKey.startsWith('pk_test_') ? (
-        <ClerkProvider publishableKey={clerkPubKey}>
-          <ClerkAuthBridge>
-            <App />
-          </ClerkAuthBridge>
-        </ClerkProvider>
-      ) : (
-        <App />
-      )}
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider>
+        {isClerkConfigured ? (
+          <ClerkProvider publishableKey={clerkPubKey}>
+            <ClerkAuthBridge>
+              <App clerkEnabled={true} />
+            </ClerkAuthBridge>
+          </ClerkProvider>
+        ) : (
+          <App clerkEnabled={false} />
+        )}
+      </ThemeProvider>
+    </ErrorBoundary>
   </React.StrictMode>
 );

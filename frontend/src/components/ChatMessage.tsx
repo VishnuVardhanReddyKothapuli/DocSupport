@@ -39,10 +39,14 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onSelectCitat
   const [copied, setCopied] = useState(false);
   const [expandedCitationId, setExpandedCitationId] = useState<string | null>(null);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(message.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors in restricted contexts
+    }
   };
 
   const toggleCitation = (id: string) => {
@@ -95,6 +99,11 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onSelectCitat
                 <span className="font-semibold text-xs tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
                   DocSupport Grounded RAG
                 </span>
+                {message.llmProvider && message.llmProvider !== 'unavailable' && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] dark:text-[#2997FF]">
+                    {message.llmProvider}{message.llmModel ? ` · ${message.llmModel}` : ''}
+                  </span>
+                )}
                 {message.latencyMs && (
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10 text-[#86868B] flex items-center gap-1">
                     <Clock className="w-2.5 h-2.5 text-[#0071E3]" />
@@ -157,12 +166,14 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onSelectCitat
                         className="rounded-xl border border-[#D2D2D7]/60 dark:border-white/10 bg-[#F5F5F7] dark:bg-[#1D1D1F] overflow-hidden transition-all text-xs"
                       >
                         {/* Header bar */}
-                        <div
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
                           onClick={() => {
                             toggleCitation(c.id);
                             if (onSelectCitation) onSelectCitation(c);
                           }}
-                          className="flex items-center justify-between px-3.5 py-2.5 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                          className="w-full text-left flex items-center justify-between px-3.5 py-2.5 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                         >
                           <div className="flex items-center gap-2 overflow-hidden pr-2">
                             <span className="w-4 h-4 rounded bg-[#0071E3]/15 text-[#0071E3] font-mono font-bold flex items-center justify-center text-[10px] shrink-0">
@@ -195,7 +206,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onSelectCitat
                               <ChevronDown className="w-3.5 h-3.5 text-[#86868B]" />
                             </motion.div>
                           </div>
-                        </div>
+                        </button>
 
                         {/* Verbatim quote body with AnimatePresence */}
                         <AnimatePresence>

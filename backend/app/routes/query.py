@@ -105,15 +105,9 @@ async def query_knowledge_source(
 
     except Exception as e:
         logger.exception(f"Error executing LangGraph RAG workflow: {e}")
-        elapsed_ms = round((time.time() - start_time) * 1000, 2)
-        return QueryResponse(
-            document_id=payload.document_id,
-            query=payload.query,
-            answer="I am unable to answer this question based on the provided document.",
-            abstained=True,
-            abstention_reason=f"Pipeline error: {str(e)}",
-            citations=[],
-            latency_ms=elapsed_ms
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An internal error occurred while processing your query."
         )
     finally:
         LangfuseService.flush()

@@ -1,9 +1,14 @@
 import uuid
-from datetime import datetime
-from sqlalchemy import Column, String, Integer, DateTime, Text, Enum
+from datetime import datetime, timezone
+from sqlalchemy import Column, String, Integer, DateTime, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from app.database import Base
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
 
 class Document(Base):
     __tablename__ = "documents"
@@ -27,8 +32,8 @@ class Document(Base):
     )
     failure_reason = Column(Text, nullable=True)
     chunk_count = Column(Integer, default=0, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
 
-    # Relationships
-    chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan", lazy="selectin")
+    # Relationships (noload avoids pulling all chunks/vectors on metadata list queries)
+    chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan", lazy="noload")

@@ -69,26 +69,82 @@ class DocumentParserService:
 
     @classmethod
     def parse_website(cls, url: str, custom_title: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Extracts webpage HTML into LangChain Documents with clean typography."""
+        """Extracts webpage HTML into LangChain Documents with SSRF-safe redirects and clean typography."""
+        from urllib.parse import urljoin
+        from app.services.url_validator import validate_external_url
+
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 DocSupport/1.0"
         }
-        res = requests.get(url, headers=headers, timeout=20)
+
+        current_url = url
+        res = None
+        for _ in range(5):
+            res = requests.get(current_url, headers=headers, timeout=20, stream=True, allow_redirects=False)
+            if res.is_redirect or res.is_permanent_redirect or res.status_code in (301, 302, 303, 307, 308):
+                location = res.headers.get("Location")
+                res.close()
+                if not location:
+                    break
+                next_url = urljoin(current_url, location)
+                validate_external_url(next_url, label="Redirect URL")
+                current_url = next_url
+                continue
+            break
+
+        if res is None:
+            raise ValueError("Failed to fetch webpage.")
+        if res.status_code in (301, 302, 303, 307, 308):
+            res.close()
+            raise ValueError("Too many redirects while fetching webpage.")
+
         res.raise_for_status()
 
-        soup = BeautifulSoup(res.text, "html.parser")
-        for tag in soup(["script", "style", "noscript", "svg", "iframe", "nav", "footer", "header"]):
+        max_bytes = 5 * 1024 * 1024  # 5 MB cap
+        content_chunks = []
+        total = 0
+        try:
+            for chunk in res.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError("Webpage content exceeds 5 MB limit.")
+                content_chunks.append(chunk)
+        finally:
+            res.close()
+
+        raw_bytes = b"".join(content_chunks)
+        # Pass raw bytes to BeautifulSoup so <meta charset="utf-8"> is honored
+        soup = BeautifulSoup(raw_bytes, "html.parser")
+        page_title = custom_title or (soup.title.string.strip() if soup.title and soup.title.string else current_url)
+
+        for tag in soup(["head", "script", "style", "noscript", "svg", "iframe", "nav", "footer", "header", "aside"]):
             tag.decompose()
 
-        page_title = custom_title or (soup.title.string.strip() if soup.title and soup.title.string else url)
-        clean_text = re.sub(r"\n\s*\n+", "\n\n", soup.get_text(separator="\n\n")).strip()
+        for el in soup.select('[role="banner"], [role="dialog"], [role="complementary"], .cookie-banner, #cookie-banner, .advertisement, .ad-banner'):
+            el.decompose()
+
+        # Prefer main/article content if present and non-empty
+        root_node = soup.find("main") or soup.find("article") or soup.body or soup
+
+        # Insert newlines only around block-level tags so inline <code>/<a>/<span> stay intact
+        for block in root_node.find_all(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "pre", "blockquote", "tr", "div", "section"]):
+            block.insert_before("\n")
+            block.insert_after("\n")
+
+        raw_text = root_node.get_text(separator="")
+        clean_text = re.sub(r"[ \t]+", " ", raw_text)
+        clean_text = re.sub(r"\n\s*\n+", "\n\n", clean_text).strip()
+        if not clean_text:
+            return []
 
         lc_doc = LCDocument(
             page_content=clean_text,
             metadata={
-                "url": url,
+                "url": current_url,
                 "page_title": page_title,
-                "file_path": url
+                "file_path": current_url
             }
         )
 
@@ -97,7 +153,7 @@ class DocumentParserService:
 
         chunks_output: List[Dict[str, Any]] = []
         for idx, doc in enumerate(split_docs):
-            header = f"# Source: {page_title} ({url})\n"
+            header = f"# Source: {page_title} ({current_url})\n"
             meta = dict(doc.metadata)
             meta["line_start"] = idx * 15 + 1
             chunks_output.append({
@@ -108,32 +164,65 @@ class DocumentParserService:
 
         return chunks_output
 
+    @staticmethod
+    def extract_youtube_video_id(url: str) -> str:
+        """Validates YouTube URL scheme/domain and extracts the 11-char video ID."""
+        from urllib.parse import urlparse, parse_qs
+
+        parsed_yt = urlparse((url or "").strip())
+        if parsed_yt.scheme.lower() not in ("http", "https"):
+            raise ValueError(f"Invalid YouTube URL scheme: {parsed_yt.scheme or 'none'}")
+
+        host = (parsed_yt.hostname or "").lower()
+        if not any(host == d or host.endswith(f".{d}") for d in ("youtube.com", "youtu.be")):
+            raise ValueError(f"Invalid YouTube domain: {host}")
+
+        video_id = None
+        if host == "youtu.be" or host.endswith(".youtu.be"):
+            seg = parsed_yt.path.strip("/").split("/")[0]
+            if re.fullmatch(r"[0-9A-Za-z_-]{11}", seg):
+                video_id = seg
+        else:
+            qs_v = parse_qs(parsed_yt.query).get("v", [])
+            if qs_v and re.fullmatch(r"[0-9A-Za-z_-]{11}", qs_v[0]):
+                video_id = qs_v[0]
+            else:
+                path_match = re.match(r"^/(?:shorts|embed|live|v)/([0-9A-Za-z_-]{11})(?:[/?#]|$)", parsed_yt.path)
+                if path_match:
+                    video_id = path_match.group(1)
+
+        if not video_id:
+            raise ValueError(f"Could not extract YouTube video ID from URL: {url}")
+        return video_id
+
     @classmethod
     def parse_youtube(cls, url: str, custom_title: Optional[str] = None) -> List[Dict[str, Any]]:
         """Extracts transcript from YouTube URL into timestamped LangChain Documents."""
         from youtube_transcript_api import YouTubeTranscriptApi
 
-        # Extract YouTube video ID
-        video_id = None
-        patterns = [
-            r"(?:v=|\/)([0-9A-Za-z_-]{11}).*",
-            r"youtu\.be\/([0-9A-Za-z_-]{11})"
-        ]
-        for pattern in patterns:
-            match = re.search(pattern, url)
-            if match:
-                video_id = match.group(1)
-                break
+        video_id = cls.extract_youtube_video_id(url)
 
-        if not video_id:
-            raise ValueError(f"Could not extract YouTube video ID from URL: {url}")
-
-        try:
-            transcript_list = YouTubeTranscriptApi.get_transcript(video_id)
-        except Exception:
-            transcripts = YouTubeTranscriptApi.list_transcripts(video_id)
-            transcript = transcripts.find_transcript(['en', 'en-US', 'es', 'fr', 'de'])
-            transcript_list = transcript.fetch()
+        # Support both youtube-transcript-api v0.6.x and v1.x
+        preferred_langs = ['en', 'en-US', 'en-GB', 'es', 'fr', 'de']
+        if hasattr(YouTubeTranscriptApi, "get_transcript"):
+            try:
+                transcript_list = YouTubeTranscriptApi.get_transcript(video_id)
+            except Exception:
+                transcripts = YouTubeTranscriptApi.list_transcripts(video_id)
+                try:
+                    transcript = transcripts.find_transcript(preferred_langs)
+                except Exception:
+                    transcript = next(iter(transcripts))
+                transcript_list = transcript.fetch()
+        else:
+            from youtube_transcript_api._errors import NoTranscriptFound
+            api = YouTubeTranscriptApi()
+            try:
+                fetched = api.fetch(video_id, languages=preferred_langs)
+            except NoTranscriptFound:
+                available = api.list(video_id)
+                fetched = next(iter(available)).fetch()
+            transcript_list = [{"start": s.start, "text": s.text} for s in fetched]
 
         title = custom_title or f"YouTube Video: {video_id}"
         
@@ -179,6 +268,7 @@ class DocumentParserService:
         lc_doc = LCDocument(
             page_content=clean_text,
             metadata={
+                "title": title,
                 "file_path": title,
                 "total_lines": len(lines)
             }

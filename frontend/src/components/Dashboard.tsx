@@ -51,6 +51,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     { value: 'WEBSITE', label: 'Web Pages' },
     { value: 'YOUTUBE', label: 'Videos' },
     { value: 'TEXT', label: 'Notes & Text' },
+    { value: 'GIT', label: 'Repositories' },
   ];
 
   const filteredDocs = documents.filter((doc) => {
@@ -187,7 +188,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           {/* Minimal Search Field */}
-          <div className="relative min-w-[260px] sm:w-72">
+          <div className="relative w-full sm:w-72">
             <Search className="w-3.5 h-3.5 text-[#86868B] absolute left-3.5 top-3" />
             <input
               type="text"
@@ -289,6 +290,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                           <span className="truncate">{doc.source_url}</span>
                         </a>
+                      )}
+
+                      {/* Visible Failure Reason */}
+                      {doc.status === 'FAILED' && doc.failure_reason && (
+                        <p className="mt-2.5 text-[11px] text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900/40 rounded-lg px-2.5 py-1.5 line-clamp-2">
+                          {doc.failure_reason}
+                        </p>
                       )}
                     </div>
 

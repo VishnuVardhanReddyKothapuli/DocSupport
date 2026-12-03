@@ -1,0 +1,8 @@
+aws_region          = "us-east-1"
+project_name        = "docsupport"
+environment         = "production"
+db_instance_class   = "db.t4g.micro"
+redis_node_type     = "cache.t4g.micro"
+acm_certificate_arn = ""
+cors_origins        = "https://YOUR_CLOUDFRONT_OR_CUSTOM_DOMAIN"
+github_repo         = "YOUR_GITHUB_ORG/DocSupport"

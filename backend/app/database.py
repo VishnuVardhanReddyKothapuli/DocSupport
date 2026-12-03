@@ -3,6 +3,7 @@ from typing import AsyncGenerator
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy import create_engine, text
+from sqlalchemy.pool import NullPool
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -10,14 +11,18 @@ logger = logging.getLogger(__name__)
 # Base Model
 Base = declarative_base()
 
-# Async Engine (for FastAPI routes)
+# Async Engine (for FastAPI routes; NullPool in test avoids cross-event-loop asyncpg pool errors)
+_async_engine_kwargs = (
+    {"poolclass": NullPool}
+    if settings.ENVIRONMENT == "test"
+    else {"pool_size": settings.DB_POOL_SIZE, "max_overflow": settings.DB_MAX_OVERFLOW}
+)
 async_engine = create_async_engine(
     settings.DATABASE_URL,
     echo=False,
     future=True,
     pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20
+    **_async_engine_kwargs,
 )
 
 # Async Session Factory
@@ -77,4 +82,8 @@ async def init_db():
             """))
         logger.info("Database and vector extension initialized successfully.")
     except Exception as e:
-        logger.warning(f"Error initializing DB schema automatically: {e}")
+        logger.error(
+            f"Database initialization failed ({settings.DATABASE_URL.split('@')[-1]}): {e}. "
+            "Ensure PostgreSQL 16+ with the pgvector extension is running and reachable."
+        )
+        raise

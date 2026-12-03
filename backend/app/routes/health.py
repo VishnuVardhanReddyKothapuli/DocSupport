@@ -1,5 +1,6 @@
 import time
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 from app.database import get_db
@@ -35,9 +36,13 @@ async def readiness_check(db: AsyncSession = Depends(get_db)):
     else:
         db_err = None
 
-    return {
-        "ready": db_ok and vector_ok,
+    is_ready = db_ok and vector_ok
+    payload = {
+        "ready": is_ready,
         "database": "connected" if db_ok else "unreachable",
         "pgvector_extension": "active" if vector_ok else "missing",
         "error": db_err
     }
+    if not is_ready:
+        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=payload)
+    return payload
